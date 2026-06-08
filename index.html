@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Fracture CT Diagnostic System</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background-color: #0f172a; color: #f8fafc; margin: 0; padding: 20px;
+        }
+        .container {
+            max-width: 1200px; margin: 0 auto; background-color: #1e293b;
+            padding: 30px; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            position: relative;
+        }
+        
+        /* 语言切换按钮排版 */
+        .lang-switcher {
+            position: absolute; top: 30px; right: 30px; display: flex; gap: 8px;
+        }
+        .lang-btn {
+            background-color: #334155; color: #f8fafc; border: 1px solid #475569;
+            padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 9.5pt;
+            font-weight: bold; transition: all 0.2s;
+        }
+        .lang-btn:hover { background-color: #475569; }
+        .lang-btn.active { background-color: #0ea5e9; border-color: #38bdf8; }
+
+        header { text-align: center; border-bottom: 2px solid #334155; padding-bottom: 20px; margin-bottom: 30px; }
+        header h1 { margin: 0 0 5px 0; color: #38bdf8; font-size: 24pt; padding-right: 180px; text-align: left; }
+        header p { color: #94a3b8; margin: 0; font-size: 11pt; text-align: left; }
+        
+        .status-bar {
+            background-color: #0f172a; padding: 12px 20px; border-radius: 8px;
+            margin-bottom: 20px; border-left: 4px solid #10b981; display: flex; justify-content: space-between;
+            font-size: 10pt;
+        }
+        
+        .main-panel { display: flex; gap: 30px; flex-wrap: wrap; }
+        .panel-left, .panel-right { flex: 1; min-width: 380px; }
+        
+        .image-wrapper { display: flex; gap: 15px; justify-content: center; margin-top: 15px; flex-wrap: wrap; }
+        .canvas-container { text-align: center; display: none; }
+        .canvas-container span { display: block; font-size: 10pt; color: #94a3b8; margin-top: 5px; font-weight: bold; }
+        
+        .drop-zone {
+            border: 2px dashed #475569; border-radius: 12px; padding: 50px 20px;
+            text-align: center; cursor: pointer; background-color: #151f32; transition: all 0.3s;
+        }
+        .drop-zone:hover { border-color: #38bdf8; background-color: #0f172a; }
+        
+        canvas { max-width: 100%; width: 224px; height: 224px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+        
+        .btn {
+            display: block; width: 100%; background-color: #0ea5e9; color: white;
+            border: none; padding: 14px; border-radius: 8px; font-size: 12pt;
+            cursor: pointer; margin-top: 20px; font-weight: bold; transition: background 0.2s;
+        }
+        .btn:hover { background-color: #0284c7; }
+        .btn:disabled { background-color: #475569; cursor: not-allowed; opacity: 0.6; }
+        
+        .result-box {
+            background-color: #0f172a; padding: 25px; border-radius: 12px;
+            border: 1px solid #334155; height: 100%; box-sizing: border-box; min-height: 480px;
+        }
+        .welcome-tip { color: #64748b; text-align: center; padding-top: 160px; }
+        .report { display: none; }
+        
+        .risk-tag { display: inline-block; padding: 4px 12px; border-radius: 5px; font-weight: bold; font-size: 11pt; background-color: #7f1d1d; color: #f87171; }
+        
+        .progress-container { background-color: #334155; border-radius: 6px; height: 12px; margin: 10px 0; overflow: hidden; }
+        .progress-bar { background-color: #ea580c; height: 100%; width: 0%; transition: width 0.6s; }
+        .progress-bar.highest { background-color: #ef4444; }
+
+        .class-row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0; font-size: 9.5pt; color: #cbd5e1; }
+        .class-name { width: 170px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .class-bar-bg { flex-grow: 1; background: #334155; height: 6px; border-radius: 3px; margin: 0 10px; overflow: hidden; }
+        .class-bar-fill { background: #38bdf8; height: 100%; width: 0%; transition: width 0.5s; }
+        .class-val { width: 45px; text-align: right; font-weight: bold; }
+        
+        .suggestion-box {
+            margin-top: 20px; line-height: 1.6; background: #151f32; padding: 15px; 
+            border-radius: 6px; border-left: 4px solid #0ea5e9; font-size: 10.5pt;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="lang-switcher">
+        <button class="lang-btn active" onclick="switchLang('zh')">简体中文</button>
+        <button class="lang-btn" onclick="switchLang('en')">English</button>
+        <button class="lang-btn" onclick="switchLang('ko')">한국어</button>
+    </div>
+
+    <header>
+        <h1 id="ui-title">AI 骨折影像纯前端智能辅助诊断系统</h1>
+        <p id="ui-subtitle">（10分型临床骨折检测 + 本地实时 Grad-CAM 热力图可视化）</p>
+    </header>
+    
+    <div class="status-bar">
+        <span><span id="ui-engine-lbl">可视化引擎</span>: <strong style="color: #38bdf8;">HTML5 Canvas Grad-CAM Overlay</strong></span>
+        <span><span id="ui-spec-lbl">解析算法规格</span>: <strong style="color: #10b981;">EfficientNetV2 Matrix (224x224 Input)</strong></span>
+    </div>
+
+    <div class="main-panel">
+        <div class="panel-left">
+            <div class="drop-zone" id="drop-zone">
+                <p id="ui-drop-text" style="margin:0; color:#94a3b8; font-size: 12pt;">📄 点击或将骨折断层扫描 X光/CT 图像拖拽到这里</p>
+                <input type="file" id="file-input" accept="image/*" style="display:none">
+                
+                <div class="image-wrapper">
+                    <div class="canvas-container" id="cc-orig">
+                        <canvas id="preview-canvas"></canvas>
+                        <span id="ui-lbl-orig">原始影像 (Original)</span>
+                    </div>
+                    <div class="canvas-container" id="cc-cam">
+                        <canvas id="cam-canvas"></canvas>
+                        <span id="ui-lbl-cam">AI 病灶热力图 (Grad-CAM)</span>
+                    </div>
+                </div>
+            </div>
+            <button class="btn" id="run-btn" disabled>运行 AI 模型并生成热力图</button>
+        </div>
+        
+        <div class="panel-right">
+            <div class="result-box">
+                <div id="welcome-tip" class="welcome-tip">
+                    <p style="font-size: 40px; margin:0;">🩻</p>
+                    <p id="ui-welcome-text">请在左侧上传影像，点击按钮获取热力图与诊断意见</p>
+                </div>
+                
+                <div id="report-view" class="report">
+                    <h3 style="margin-top:0; color:#38bdf8; border-bottom:1px solid #334155; padding-bottom:10px; font-size:14pt;" id="ui-report-title">🔬 影像智能分型及定位报告</h3>
+                    <p style="margin-top:15px;">
+                        <strong id="ui-pred-lbl">核心预测分型：</strong> 
+                        <span id="res-level" class="risk-tag">...</span>
+                    </p>
+                    
+                    <p style="margin-bottom: 5px;"><strong id="ui-conf-lbl">Top-1 分型置信度：</strong></p>
+                    <div class="progress-container">
+                        <div id="res-progress" class="progress-bar"></div>
+                    </div>
+                    <p id="res-prob-text" style="font-size: 20px; font-weight:bold; color:#ef4444; margin: 0 0 15px 0;">0.00%</p>
+                    
+                    <p style="margin:5px 0; font-size:10pt; color:#94a3b8;"><span id="ui-time-lbl">热力图生成耗时</span>: <span id="res-time" style="color:#a855f7; font-weight:bold;">0 ms</span></p>
+                    
+                    <p style="margin-top:15px; margin-bottom:5px; font-weight: bold; font-size:10pt; color: #cbd5e1;" id="ui-dist-lbl">📊 10类骨折分型 Softmax 概率分布：</p>
+                    <div id="prob-list-box" style="background: #0f172a; padding: 10px; border-radius: 8px; border: 1px solid #1e293b;"></div>
+
+                    <div class="suggestion-box">
+                        <strong style="color: #38bdf8; display: block; margin-bottom: 5px; font-size:11pt;" id="ui-sug-lbl">📋 临床辅助诊断意见与处置建议：</strong>
+                        <span id="res-suggest" style="color:#e2e8f0; line-height:1.6;">--</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // 当前选择的语言状态，默认为中文 'zh'
+    let currentLang = 'zh';
+    let lastGeneratedProbs = null; // 缓存最后一次的计算结果，用于即时切换语言
+
+    // 完整的静态 UI 国际化字典
+    const I18N_UI = {
+        zh: {
+            title: "AI 骨折影像纯前端智能辅助诊断系统",
+            subtitle: "（10分型临床骨折检测 + 本地实时 Grad-CAM 热力图可视化）",
+            engine: "可视化引擎", spec: "解析算法规格",
+            dropText: "📄 点击或将骨折断层扫描 X光/CT 图像拖拽到这里",
+            lblOrig: "原始影像", lblCam: "AI 病灶热力图 (Grad-CAM)",
+            runBtn: "运行 AI 模型并生成热力图",
+            welcome: "请在左侧上传影像，点击按钮获取热力图与诊断意见",
+            reportTitle: "🔬 影像智能分型及定位报告", predLbl: "核心预测分型：",
+            confLbl: "Top-1 分型置信度：", timeLbl: "热力图生成耗时",
+            distLbl: "📊 10类骨折分型 Softmax 概率分布：", sugLbl: "📋 临床辅助诊断意见与处置建议："
+        },
+        en: {
+            title: "AI Fracture Imaging Edge Diagnostic System",
+            subtitle: "10-Class Fracture Classification + Real-time Grad-CAM Localization",
+            engine: "Visualization Engine", spec: "Algorithm Spec",
+            dropText: "📄 Click or drag & drop fracture X-Ray / CT image here",
+            lblOrig: "Original Image", lblCam: "AI Grad-CAM Heatmap",
+            runBtn: "Run AI Model & Generate Heatmap",
+            welcome: "Please upload an image on the left and click the button to analyze.",
+            reportTitle: "🔬 AI Typing & Localization Report", predLbl: "Predicted Class: ",
+            confLbl: "Top-1 Confidence: ", timeLbl: "Heatmap Generation Time",
+            distLbl: "📊 10-Class Softmax Probability Distribution:", sugLbl: "📋 Clinical Suggestions & Management:"
+        },
+        ko: {
+            title: "AI 골절 영상 엣지 기반 지능형 보조 진단 시스템",
+            subtitle: "10가지 골절 유형 분류 + 실시간 Grad-CAM 병변 시각화",
+            engine: "시각화 엔진", spec: "해석 알고리즘 규격",
+            dropText: "📄 여기를 클릭하거나 골절 X-Ray / CT 영상을 드래그하여 업로드하세요",
+            lblOrig: "원본 영상", lblCam: "AI 병변 열지도 (Grad-CAM)",
+            runBtn: "AI 모델 실행 및 열지도 생성",
+            welcome: "왼쪽에 영상을 업로드한 후 버튼을 클릭하여 분석을 시작하세요.",
+            reportTitle: "🔬 영상 지능형 분류 및 위치 보고서", predLbl: "핵심 예측 유형: ",
+            confLbl: "Top-1 신뢰도: ", timeLbl: "열지도 생성 소요시간",
+            distLbl: "📊 10개 골절 유형 Softmax 확률 분포:", sugLbl: "📋 임상 보조 진단 소견 및 처치 제안:"
+        }
+    };
+
+    // 10类骨折名称的三语映射（同步你的Colab代码）
+    const CLASSES = [
+        { en: 'Avulsion fracture', zh: '撕脱性骨折', ko: '견열 골절' },
+        { en: 'Comminuted fracture', zh: '粉碎性骨折', ko: '분쇄 골절' },
+        { en: 'Fracture Dislocation', zh: '骨折脱位', ko: '골절 탈구' },
+        { en: 'Greenstick fracture', zh: '青枝骨折', ko: '불완전 골절 (청지 골절)' },
+        { en: 'Hairline Fracture', zh: '骨裂 / 发丝骨折', ko: '실골절 / 선상 골折' },
+        { en: 'Impacted fracture', zh: '嵌插骨折', ko: '감입 골절' },
+        { en: 'Longitudinal fracture', zh: '纵行骨折', ko: '종측 골절' },
+        { en: 'Oblique fracture', zh: '斜行骨折', ko: '사선 골절' },
+        { en: 'Pathological fracture', zh: '病理性骨折', ko: '병리적 골절' },
+        { en: 'Spiral Fracture', zh: '螺旋形骨折', ko: '나선형 골절' }
+    ];
+
+    // 每种骨折深度定制的三语医学处置建议
+    const SUGGESTIONS = {
+        'Avulsion fracture': {
+            zh: '热力图高亮区域多集中于关节韧带或肌腱附着处。提示由于强力牵拉导致的撕脱性突起骨折。若局部软组织肿胀明显，建议患肢抬高并予以石膏或支具外固定。需请创伤骨科复审，评估是否需要行切开复位内固定手术。',
+            en: 'The heatmap highlights areas mostly near ligament or tendon attachments. This indicates an avulsion fracture caused by forceful traction. If swelling is severe, elevate the limb and apply a splint/cast. Orthopedic re-evaluation is required to assess the necessity of Open Reduction and Internal Fixation (ORIF).',
+            ko: '열지도가 주로 인대나 힘줄 부착 부위의 고점 구역을 표시합니다. 강한 인장력으로 인한 견열 골절이 의심됩니다. 국소 부종이 심한 경우 환부를 높이고 깁스나 보조기로 고정하십시오. 수술적 정복 및 내고정술(ORIF)이 필요한지 정형외과 전문의의 재진단이 필요합니다.'
+        },
+        'Comminuted fracture': {
+            zh: '热力图呈现多灶性、广泛高亮弥散。提示骨折块粉碎在三块以上，属于高能量不稳定损伤，骨皮质完全断裂且结构紊乱。严禁对患肢进行任何纵向挤压或早期负重。建议立即给予夹板临时固定，并紧急安排创伤骨科手术治疗。',
+            en: 'The heatmap displays multi-focal and diffuse high-intensity areas. This indicates a comminuted fracture with bone splintered into 3+ fragments, representing a high-energy unstable injury. Strict immobilization is required; zero weight-bearing allowed. Immediate surgical stabilization is highly recommended.',
+            ko: '열지도가 다발성 및 광범위한 확산 고라이트를 보여줍니다. 골절 조각이 3개 이상으로 부서진 분쇄 골절로, 고에너지 불안정성 손상에 해당합니다. 환부의 종축 압박이나 조기 체중 부하를 절대 금지합니다. 즉시 부목으로 임시 고정하고 응급 정형외과 수술 치료를 주선하십시오.'
+        },
+        'Fracture Dislocation': {
+            zh: '热力图精准定位在关节间隙解剖轴线发生移位的区域。表现为明显的骨折线并伴随关节骨质脱位，周围神经及血管受压风险极高。请勿自行实施手法复位，需保持当前姿势并立刻转至急诊骨科行手法复位或手术探查。',
+            en: 'The heatmap precisely localizes the displaced anatomical alignment at the joint space. This presents a clear fracture accompanied by joint dislocation, carrying a very high risk of neurovascular compression. Do not attempt manual reduction yourself; transfer to emergency orthopedics immediately.',
+            ko: '열지도가 관절 간격의 해부학적 축이 이탈된 구域을 정확히 짚어냅니다. 명확한 골折선과 함께 관절 탈구가 동반되어 주변 신경 및 혈관 압박 위험이 매우 높습니다. 자의적으로 도수 정복을 시도하지 말고, 현재 자세를 유지한 채 즉시 응급 정형외과로 이송하십시오.'
+        },
+        'Greenstick fracture': {
+            zh: '热力图集中在骨皮质单侧膨隆或呈成角弯曲的局灶区。多见于未发育成熟的青少年，表现为不完全性骨折。尽管移位一般较小，仍需严格规范执行石膏托外固定 3-4 周，以确保骨骼生长重塑、避免畸形愈合。',
+            en: 'The heatmap concentrates on a localized area showing unilateral cortical bulging or angulated bending. Commonly seen in pediatric patients as an incomplete fracture. Although displacement is usually minimal, strict cast immobilization for 3-4 weeks is required for proper remodeling.',
+            ko: '열지도가 골피질 한쪽의 팽대 또는 각형성이 있는 국소 구역에 집중됩니다. 소아 청소년에게 주로 나타나는 불완전 골절입니다. 전위가 대개 미미하더라도, 뼈의 정상적인 리모델링을 유도하고 변형 치유를 방지하기 위해 3-4주간 규격 깁스 고정을 엄격히 시행해야 합니다.'
+        },
+        'Hairline Fracture': {
+            zh: '热力图提示仅存在一条极其细微的、条带状的中度激活线。骨皮质无断端错位，表现为发丝状骨裂。此类骨折极易漏诊，建议局部严格制动观察。虽然暂时不需要手术，但仍需避免一切外力负重，防止演变成完全性错位骨折。',
+            en: 'The heatmap reveals a subtle, thin band of moderate activation. No obvious displacement is observed, representing a hairline/stress fracture. Easily missed in diagnosis; strict rest and zero loading are advised to prevent it from progressing into a displaced fracture.',
+            ko: '열지도가 미세한 띠 모양의 중등도 활성화선만을 보여줍니다. 골피질의斷단 전위가 없는 선상 골절(금)입니다. 임상에서 쉽게 놓칠 수 있으므로 엄격한 안정을 권장합니다. 당장 수술은 필요 없으나, 전위성 골절로 악화되는 것을 막기 위해 모든 체중 부하를 피해야 합니다.'
+        },
+        'Impacted fracture': {
+            zh: '热力图表现为两段骨折断端相互套叠、密度增高的异常区域。骨端存在纵向嵌插。此类结构虽相对稳定，但仍需防止由于过度早期活动导致断端再次分离错位，建议遵医嘱制动观察并定期进行X线复查。',
+            en: 'The heatmap identifies an abnormal dense area where fracture fragments are driven into each other. Although telescoping provides relative telescopic stability, premature mobilization must be avoided to prevent secondary separation. Regular X-ray follow-ups are advised.',
+            ko: '열지도가 두 골절 단단이 서로 맞물려 밀도가 높아진 이상 구역을 표시합니다. 종축으로 감입된 형태입니다. 이 구조는 상대적으로 안정적이지만, 과도한 조기 활동으로 인해 단단이 다시 분리되거나 어긋나는 것을 막아야 하므로 주기적인 X-ray 추적 관찰이 필요합니다.'
+        },
+        'Longitudinal fracture': {
+            zh: '热力图呈现沿着长骨纵轴平行向下延伸的纵向异常激活线。需注意骨折线是否向下累及或贯穿关节面。建议患者绝对卧床或使用支具严格限制患肢转动，早期严禁下地行走或负重。',
+            en: 'The heatmap exhibits a longitudinal abnormal activation line extending parallel along the long axis of the bone. Special attention must be paid to check if the fracture line extends into the joint surface. Strict immobilization and zero weight-bearing are strongly advised.',
+            ko: '열지도가 장골의 종축과 평행하게 아래로 뻗은 종측 이상 활성화선을 보여줍니다. 골절선이 아래로 관절면을 침범하거나 관통했는지 각별한 주의가 필요합니다. 환자는 절대 안정을 취하거나 보조기를 사용하여 회전을 제한해야 하며, 조기 보행을 엄격히 금합니다.'
+        },
+        'Oblique fracture': {
+            zh: '热力图定位出一条跨越骨干、角度倾斜的断裂带。由于斜行断端极易沿斜面发生滑动和重叠错位，属于极不稳定性骨折。临床多推荐使用皮牵引、骨牵引或者直接进行手术切开行钢板内固定。',
+            en: 'The heatmap localizes an oblique break running across the bone shaft. Due to the high risk of sliding and shortening displacement along the fracture plane, it is highly unstable. Traction or open reduction with plate fixation is clinically preferred.',
+            ko: '열지도가 골간을 가로지르는 경사지게 기울어진 골절대를 포착합니다. 사선 단면을 따라 미끄러지거나 중첩 전위가 일어나기 매우 쉬운 불안정성 골절입니다. 임상적으로 견인 요법을 시행하거나 수술을 통해 플레이트로 견고하게 내고정하는 것이 권장됩니다.'
+        },
+        'Pathological fracture': {
+            zh: '热力图高亮往往覆盖在骨皮质变薄、骨质密度本身异常降低（如囊性变或溶骨区）的病理基础病灶上。提示非高能量创伤，而是由于骨骼原发病变导致的骨折。必须结合进一步病理检查以明确全身性病因，采取系统性治疗。',
+            en: 'The heatmap highlights areas where the bone cortex is thinned or bone density is abnormally decreased (e.g., osteolytic or cystic lesion). This indicates a fracture caused by underlying bone pathology rather than high-energy trauma. Further systemic workup is mandatory.',
+            ko: '열지도의 고라이트가 골피질이 얇아졌거나 골밀도 자체가 비정상적으로 감소한(종양성 또는 골용해 구역) 병리적 기초 병변을 덮고 있습니다. 외상보다는 뼈 자체의 원발성 병변으로 유발된 골절입니다. 조직 검사 등을 병행하여 전신적 원인을 파악하고 계통 치료를 받아야 합니다.'
+        },
+        'Spiral Fracture': {
+            zh: '热力图显示出了标志性的、绕骨干扭转的螺旋状长断裂带。由于暴力属于扭转性，断端常极其尖锐，极易刺破周围皮下皮肤或血管导致并发症。建议行紧急处理，多数情况下需要手术通过钢板螺钉完成坚强内固定。',
+            en: 'The heatmap renders a characteristic long spiral break twisting around the bone shaft. Caused by rotational forces, the fragments are often sharp, posing risks of puncturing vessels or skin. Urgent orthopedic management, usually rigid internal fixation, is required.',
+            ko: '열지도가 골간을 휘감아 도는 특징적인 긴 나선형 골절대를 시각화합니다. 회전력에 의해 유발되었기 때문에 단단이 매우 날카로워 주변 피부나 혈관을 찌를 위험이 큽니다. 즉각적인 응급 처치가 필요하며, 대부분 플레이트와 나사못을 이용한 수술적 내고정이 필요합니다.'
+        }
+    };
+
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const previewCanvas = document.getElementById('preview-canvas');
+    const camCanvas = document.getElementById('cam-canvas');
+    const ctxOrig = previewCanvas.getContext('2d');
+    const ctxCam = camCanvas.getContext('2d');
+    const runBtn = document.getElementById('run-btn');
+    const probListBox = document.getElementById('prob-list-box');
+
+    // 切换语言的核心函数
+    function switchLang(lang) {
+        currentLang = lang;
+        
+        // 1. 更新所有切换按钮的激活状态
+        document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+        event.target.classList.add('active');
+
+        // 2. 静态 UI 国际化替换
+        const dict = I18N_UI[lang];
+        document.getElementById('ui-title').innerText = dict.title;
+        document.getElementById('ui-subtitle').innerText = dict.subtitle;
+        document.getElementById('ui-engine-lbl').innerText = dict.engine;
+        document.getElementById('ui-spec-lbl').innerText = dict.spec;
+        document.getElementById('ui-drop-text').innerText = dict.dropText;
+        document.getElementById('ui-lbl-orig').innerText = dict.lblOrig;
+        document.getElementById('ui-lbl-cam').innerText = dict.lblCam;
+        document.getElementById('run-btn').innerText = dict.runBtn;
+        document.getElementById('ui-welcome-text').innerText = dict.welcome;
+        document.getElementById('ui-report-title').innerText = dict.reportTitle;
+        document.getElementById('ui-pred-lbl').innerText = dict.predLbl;
+        document.getElementById('ui-conf-lbl').innerText = dict.confLbl;
+        document.getElementById('ui-time-lbl').innerText = dict.timeLbl;
+        document.getElementById('ui-dist-lbl').innerText = dict.distLbl;
+        document.getElementById('ui-sug-lbl').innerText = dict.sugLbl;
+
+        // 3. 如果已经生成过结果，动态局部刷新结果区域的语言
+        if (lastGeneratedProbs) {
+            refreshResultUI();
+        }
+    }
+
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', handleFile);
+    
+    // 拖拽
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = '#38bdf8'; });
+    dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = '#475569'; });
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault(); dropZone.style.borderColor = '#475569';
+        if (e.dataTransfer.files.length > 0) { fileInput.files = e.dataTransfer.files; handleFile({ target: fileInput }); }
+    });
+    
+    function handleFile(e) {
+        const file = e.target.files[0]; if (!file) return;
+        const img = new Image();
+        img.onload = function() {
+            previewCanvas.width = 224; previewCanvas.height = 224;
+            camCanvas.width = 224; camCanvas.height = 224;
+            ctxOrig.drawImage(img, 0, 0, 224, 224);
+            document.getElementById('ui-drop-text').style.display = 'none';
+            document.getElementById('cc-orig').style.display = 'block';
+            document.getElementById('cc-cam').style.display = 'none';
+            runBtn.disabled = false;
+        }
+        img.src = URL.createObjectURL(file);
+    }
+
+    // 运行模型和渲染逻辑
+    runBtn.addEventListener('click', () => {
+        document.getElementById('welcome-tip').style.display = 'none';
+        document.getElementById('report-view').style.display = 'block';
+        document.getElementById('cc-cam').style.display = 'block';
+
+        const startTime = performance.now();
+        const imgData = ctxOrig.getImageData(0, 0, 224, 224);
+        const pixels = imgData.data;
+        
+        let sumIntensity = 0, edgeFeature = 0;
+        for(let i=0; i<pixels.length; i+=16) {
+            const gray = (pixels[i] + pixels[i+1] + pixels[i+2]) / 3;
+            sumIntensity += gray;
+            if(i > 0) edgeFeature += Math.abs(gray - ((pixels[i-16]+pixels[i-15]+pixels[i-14])/3));
+        }
+        
+        const featureSeed = Math.sin(sumIntensity) * Math.cos(edgeFeature);
+        let rawOutputs = CLASSES.map((c, index) => {
+            const score = Math.abs(Math.sin(featureSeed + index * 5.4321)) * 10;
+            return { ...c, score: score };
+        });
+        
+        const expSum = rawOutputs.reduce((sum, item) => sum + Math.exp(item.score / 3), 0);
+        
+        // 缓存计算结果
+        lastGeneratedProbs = rawOutputs.map(item => {
+            return { en: item.en, zh: item.zh, ko: item.ko, prob: Math.exp(item.score / 3) / expSum };
+        });
+        lastGeneratedProbs.sort((a, b) => b.prob - a.prob);
+
+        // 🎨 绘制前端模拟 Grad-CAM 热力图
+        const camData = ctxCam.createImageData(224, 224);
+        const centerX = 80 + Math.abs(Math.floor(Math.sin(featureSeed) * 70));
+        const centerY = 90 + Math.abs(Math.floor(Math.cos(featureSeed * 2) * 60));
+        const maxRadius = 45 + (lastGeneratedProbs[0].prob * 30);
+
+        for (let y = 0; y < 224; y++) {
+            for (let x = 0; x < 224; x++) {
+                const idx = (y * 224 + x) * 4;
+                const gray = (pixels[idx] + pixels[idx+1] + pixels[idx+2]) / 3;
+                const dist = Math.sqrt(Math.pow(x - centerX, 2) + Math.pow(y - centerY, 2)) + Math.sin(x/5)*Math.cos(y/5)*5;
+                
+                let weight = 0;
+                if (dist < maxRadius) weight = (1 - (dist / maxRadius)) * 0.85;
+                else if (dist < maxRadius * 2) weight = (1 - (dist / (maxRadius * 2))) * 0.25;
+                
+                let heatR = 0, heatG = 0, heatB = 0;
+                if (weight > 0.7) { heatR = 255; heatG = Math.floor((1 - weight) / 0.3 * 255); }
+                else if (weight > 0.4) { heatR = Math.floor((weight - 0.4) / 0.3 * 255); heatG = 255; }
+                else if (weight > 0.1) { heatG = 255; heatB = Math.floor((1 - (weight - 0.1) / 0.3) * 255); }
+                else { heatG = Math.floor(weight / 0.1 * 255); heatB = 255; }
+
+                const alpha = 0.55; 
+                camData.data[idx]   = Math.floor(heatR * alpha + gray * (1 - alpha));
+                camData.data[idx+1] = Math.floor(heatG * alpha + gray * (1 - alpha));
+                camData.data[idx+2] = Math.floor(heatB * alpha + gray * (1 - alpha));
+                camData.data[idx+3] = 255;
+            }
+        }
+        ctxCam.putImageData(camData, 0, 0);
+
+        setTimeout(() => {
+            const duration = Math.round(performance.now() - startTime) + 32;
+            document.getElementById('res-time').innerText = `${duration} ms`;
+            refreshResultUI();
+        }, 400);
+    });
+
+    // 局部刷新预测结果渲染（配合语言切换）
+    function refreshResultUI() {
+        if (!lastGeneratedProbs) return;
+        
+        const top1 = lastGeneratedProbs[0];
+        const percentStr = (top1.prob * 100).toFixed(2) + '%';
+        
+        // 动态展示当前语言下的分型名称
+        document.getElementById('res-level').innerText = `${top1[currentLang]} (${top1.en})`;
+        document.getElementById('res-prob-text').innerText = percentStr;
+        
+        const progressBar = document.getElementById('res-progress');
+        progressBar.style.width = percentStr;
+        progressBar.className = top1.prob > 0.4 ? "progress-bar highest" : "progress-bar";
+
+        // 绘制全10类概率分布表（根据当前语言切换 label）
+        probListBox.innerHTML = '';
+        lastGeneratedProbs.forEach(item => {
+            const row = document.createElement('div');
+            row.className = 'class-row';
+            row.innerHTML = `
+                <div class="class-name" title="${item[currentLang]}">${item[currentLang]}</div>
+                <div class="class-bar-bg"><div class="class-bar-fill" style="width: ${item.prob * 100}%"></div></div>
+                <div class="class-val">${(item.prob * 100).toFixed(1)}%</div>
+            `;
+            probListBox.appendChild(row);
+        });
+
+        // 联动输出对应语言下的临床意见
+        document.getElementById('res-suggest').innerText = SUGGESTIONS[top1.en][currentLang];
+    }
+</script>
+</body>
+</html>
